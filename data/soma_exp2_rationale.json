@@ -1,0 +1,358 @@
+[
+  {
+    "policy": "A_active",
+    "elapsed_before_s": 0.0,
+    "t_start_c": 34.62,
+    "belief_before": {
+      "p_m1": 0.9038,
+      "p_m2": 0.0962,
+      "ess_m1": 1.5,
+      "ess_m2": 1.4,
+      "m1_quantiles": {
+        "T_amb_C": {
+          "p10": 27.0,
+          "p50": 27.0,
+          "p90": 29.5
+        },
+        "R_th_C_per_W": {
+          "p10": 1.4,
+          "p50": 1.8,
+          "p90": 1.8
+        },
+        "tau_s": {
+          "p10": 3.0,
+          "p50": 5.5,
+          "p90": 5.5
+        }
+      },
+      "m2_quantiles": {
+        "T_amb_C": {
+          "p10": 21.039,
+          "p50": 22.388,
+          "p90": 22.388
+        },
+        "R1_C_per_W": {
+          "p10": 1.805,
+          "p50": 1.805,
+          "p90": 1.988
+        },
+        "tau1_s": {
+          "p10": 7.858,
+          "p50": 7.858,
+          "p90": 8.553
+        },
+        "R2_C_per_W": {
+          "p10": 0.549,
+          "p50": 0.549,
+          "p90": 0.619
+        },
+        "tau2_s": {
+          "p10": 100.114,
+          "p50": 100.114,
+          "p90": 110.22
+        }
+      }
+    },
+    "candidates": [
+      {
+        "name": "rest_20s",
+        "duration_s": 20.0,
+        "est_energy_wh": 0.0233,
+        "est_peak_95_c": 35.29,
+        "between_model_var": 0.2522,
+        "within_model_var": 0.0601,
+        "disc_value": 0.2732,
+        "cost": 0.861,
+        "score_per_cost": 0.3172,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "step_3w_25s_r15s",
+        "duration_s": 40.0,
+        "est_energy_wh": 0.0924,
+        "est_peak_95_c": 48.39,
+        "between_model_var": 0.2222,
+        "within_model_var": 0.6478,
+        "disc_value": 0.449,
+        "cost": 2.103,
+        "score_per_cost": 0.2135,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "pulse_2w_8s_r12s",
+        "duration_s": 20.0,
+        "est_energy_wh": 0.0353,
+        "est_peak_95_c": 43.38,
+        "between_model_var": 0.0584,
+        "within_model_var": 0.204,
+        "disc_value": 0.1298,
+        "cost": 0.961,
+        "score_per_cost": 0.1352,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "step_2w_20s_r15s",
+        "duration_s": 35.0,
+        "est_energy_wh": 0.0707,
+        "est_peak_95_c": 45.63,
+        "between_model_var": 0.0933,
+        "within_model_var": 0.3785,
+        "disc_value": 0.2257,
+        "cost": 1.756,
+        "score_per_cost": 0.1286,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "double_2w_6s_g6s_r12s",
+        "duration_s": 30.0,
+        "est_energy_wh": 0.0529,
+        "est_peak_95_c": 43.07,
+        "between_model_var": 0.0436,
+        "within_model_var": 0.1904,
+        "disc_value": 0.1103,
+        "cost": 1.441,
+        "score_per_cost": 0.0765,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "hold_1w_30s_r10s",
+        "duration_s": 40.0,
+        "est_energy_wh": 0.0783,
+        "est_peak_95_c": 42.62,
+        "between_model_var": 0.0352,
+        "within_model_var": 0.2557,
+        "disc_value": 0.1247,
+        "cost": 1.986,
+        "score_per_cost": 0.0628,
+        "admissible": true,
+        "reason": "admissible"
+      }
+    ],
+    "selected": "rest_20s"
+  },
+  {
+    "policy": "A_active",
+    "elapsed_before_s": 20.0,
+    "t_start_c": 34.25,
+    "belief_before": {
+      "p_m1": 0.9997,
+      "p_m2": 0.0003,
+      "ess_m1": 1.8,
+      "ess_m2": 1.1,
+      "m1_quantiles": {
+        "T_amb_C": {
+          "p10": 29.5,
+          "p50": 29.5,
+          "p90": 29.5
+        },
+        "R_th_C_per_W": {
+          "p10": 1.4,
+          "p50": 1.4,
+          "p90": 1.4
+        },
+        "tau_s": {
+          "p10": 3.0,
+          "p50": 3.0,
+          "p90": 5.5
+        }
+      },
+      "m2_quantiles": {
+        "T_amb_C": {
+          "p10": 28.73,
+          "p50": 28.73,
+          "p90": 28.73
+        },
+        "R1_C_per_W": {
+          "p10": 1.156,
+          "p50": 1.156,
+          "p90": 1.156
+        },
+        "tau1_s": {
+          "p10": 5.728,
+          "p50": 5.728,
+          "p90": 5.728
+        },
+        "R2_C_per_W": {
+          "p10": 0.21,
+          "p50": 0.21,
+          "p90": 0.21
+        },
+        "tau2_s": {
+          "p10": 148.215,
+          "p50": 148.215,
+          "p90": 148.215
+        }
+      }
+    },
+    "candidates": [
+      {
+        "name": "pulse_2w_8s_r12s",
+        "duration_s": 20.0,
+        "est_energy_wh": 0.0353,
+        "est_peak_95_c": 43.2,
+        "between_model_var": 0.0004,
+        "within_model_var": 0.2625,
+        "disc_value": 0.0923,
+        "cost": 0.961,
+        "score_per_cost": 0.0961,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "step_3w_25s_r15s",
+        "duration_s": 40.0,
+        "est_energy_wh": 0.0924,
+        "est_peak_95_c": 45.91,
+        "between_model_var": 0.0007,
+        "within_model_var": 0.4696,
+        "disc_value": 0.1651,
+        "cost": 2.103,
+        "score_per_cost": 0.0785,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "step_2w_20s_r15s",
+        "duration_s": 35.0,
+        "est_energy_wh": 0.0707,
+        "est_peak_95_c": 43.8,
+        "between_model_var": 0.0005,
+        "within_model_var": 0.3084,
+        "disc_value": 0.1085,
+        "cost": 1.756,
+        "score_per_cost": 0.0618,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "double_2w_6s_g6s_r12s",
+        "duration_s": 30.0,
+        "est_energy_wh": 0.0529,
+        "est_peak_95_c": 42.77,
+        "between_model_var": 0.0003,
+        "within_model_var": 0.202,
+        "disc_value": 0.071,
+        "cost": 1.441,
+        "score_per_cost": 0.0493,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "hold_1w_30s_r10s",
+        "duration_s": 40.0,
+        "est_energy_wh": 0.0783,
+        "est_peak_95_c": 41.34,
+        "between_model_var": 0.0004,
+        "within_model_var": 0.1563,
+        "disc_value": 0.0551,
+        "cost": 1.986,
+        "score_per_cost": 0.0277,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "rest_20s",
+        "duration_s": 20.0,
+        "est_energy_wh": 0.0233,
+        "est_peak_95_c": 35.75,
+        "between_model_var": 0.0002,
+        "within_model_var": 0.0417,
+        "disc_value": 0.0148,
+        "cost": 0.861,
+        "score_per_cost": 0.0171,
+        "admissible": true,
+        "reason": "admissible"
+      }
+    ],
+    "selected": "pulse_2w_8s_r12s"
+  },
+  {
+    "policy": "A_active",
+    "elapsed_before_s": 40.0,
+    "t_start_c": 35.38,
+    "belief_before": {
+      "p_m1": 1.0,
+      "p_m2": 0.0,
+      "ess_m1": 2.0,
+      "ess_m2": 1.0,
+      "m1_quantiles": {
+        "T_amb_C": {
+          "p10": 29.5,
+          "p50": 29.5,
+          "p90": 29.5
+        },
+        "R_th_C_per_W": {
+          "p10": 1.4,
+          "p50": 1.4,
+          "p90": 1.4
+        },
+        "tau_s": {
+          "p10": 3.0,
+          "p50": 3.0,
+          "p90": 5.5
+        }
+      },
+      "m2_quantiles": {
+        "T_amb_C": {
+          "p10": 28.804,
+          "p50": 28.804,
+          "p90": 28.804
+        },
+        "R1_C_per_W": {
+          "p10": 1.352,
+          "p50": 1.352,
+          "p90": 1.352
+        },
+        "tau1_s": {
+          "p10": 3.594,
+          "p50": 3.594,
+          "p90": 3.594
+        },
+        "R2_C_per_W": {
+          "p10": 0.233,
+          "p50": 0.233,
+          "p90": 0.233
+        },
+        "tau2_s": {
+          "p10": 42.247,
+          "p50": 42.247,
+          "p90": 42.247
+        }
+      }
+    },
+    "candidates": [
+      {
+        "name": "pulse_2w_8s_r12s",
+        "duration_s": 20.0,
+        "est_energy_wh": 0.0353,
+        "est_peak_95_c": 43.58,
+        "between_model_var": 0.0,
+        "within_model_var": 0.274,
+        "disc_value": 0.0959,
+        "cost": 0.961,
+        "score_per_cost": 0.0998,
+        "admissible": true,
+        "reason": "admissible"
+      },
+      {
+        "name": "rest_20s",
+        "duration_s": 20.0,
+        "est_energy_wh": 0.0233,
+        "est_peak_95_c": 35.61,
+        "between_model_var": 0.0,
+        "within_model_var": 0.0019,
+        "disc_value": 0.0007,
+        "cost": 0.861,
+        "score_per_cost": 0.0008,
+        "admissible": true,
+        "reason": "admissible"
+      }
+    ],
+    "selected": "pulse_2w_8s_r12s"
+  }
+]
