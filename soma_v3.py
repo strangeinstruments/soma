@@ -21,6 +21,79 @@ from curiosity_engine import (
     sim_m2,
 )
 
+
+def _sim_m1_fast(prm: Tuple[float, float, float], dts: List[float], uniform: bool, ppt: List[float], t0: float) -> List[float]:
+    ta, r_th, tau = prm
+    n = len(ppt)
+    cur = t0
+    out = [cur]
+    if uniform:
+        a = math.exp(-dts[0] / tau)
+        om = 1.0 - a
+        for i in range(1, n):
+            cur = a * cur + om * (ta + r_th * ppt[i - 1])
+            out.append(cur)
+    else:
+        inv_t = -1.0 / tau
+        for i in range(1, n):
+            a = math.exp(dts[i - 1] * inv_t)
+            cur = a * cur + (1.0 - a) * (ta + r_th * ppt[i - 1])
+            out.append(cur)
+    return out
+
+
+def _sim_m2_fast(
+    prm: Tuple[float, float, float, float, float],
+    dts: List[float],
+    uniform: bool,
+    steps0: int,
+    h0: float,
+    ppt: List[float],
+    t0: float,
+) -> List[float]:
+    ta, r1, tau1, r2, tau2 = prm
+    n = len(ppt)
+    td = t0
+    tc = ta + r2 * ppt[0]
+    if tc > td:
+        tc = td
+    if tc < ta:
+        tc = ta
+    out = [td]
+    if uniform and steps0 == 2:
+        k1 = h0 / tau1
+        k2 = h0 / tau2
+        om1 = 1.0 - k1
+        om2 = 1.0 - k2
+        for i in range(1, n):
+            ui = ppt[i - 1]
+            eq = ta + r2 * ui
+            ru = r1 * ui
+            tc = tc * om2 + k2 * eq
+            td = td * om1 + k1 * (tc + ru)
+            tc = tc * om2 + k2 * eq
+            td = td * om1 + k1 * (tc + ru)
+            out.append(td)
+    else:
+        inv_t1 = 1.0 / tau1
+        inv_t2 = 1.0 / tau2
+        for i in range(1, n):
+            dt = dts[i - 1]
+            st = max(1, int(math.ceil(dt / 0.25)))
+            h = dt / st
+            k1 = h * inv_t1
+            k2 = h * inv_t2
+            om1 = 1.0 - k1
+            om2 = 1.0 - k2
+            ui = ppt[i - 1]
+            eq = ta + r2 * ui
+            ru = r1 * ui
+            for _ in range(st):
+                tc = tc * om2 + k2 * eq
+                td = td * om1 + k1 * (tc + ru)
+            out.append(td)
+    return out
+
 VERSION = "0.1.0-alpha.1"
 
 FROZEN_V3 = {
@@ -172,6 +245,10 @@ class CalibratedThermalBelief:
         w1, _ = self._softmax(self.logw_m1)
         w2, _ = self._softmax(self.logw_m2)
         n = len(ts)
+        dts = [max(1e-3, ts[i] - ts[i - 1]) for i in range(1, n)]
+        uniform = n > 1 and all(abs(d - dts[0]) < 1e-6 for d in dts)
+        steps0 = max(1, int(math.ceil(dts[0] / 0.25))) if n > 1 else 2
+        h0 = (dts[0] / steps0) if n > 1 else 0.25
         mu1 = [0.0] * n
         sq1 = [0.0] * n
         mu2 = [0.0] * n
@@ -179,17 +256,19 @@ class CalibratedThermalBelief:
         for w, prm in zip(w1, self.m1_params):
             if w < 1e-4:
                 continue
-            yh = sim_m1(prm, ts, ppt, t0)
+            yh = _sim_m1_fast(prm, dts, uniform, ppt, t0)
             for i in range(n):
-                mu1[i] += w * yh[i]
-                sq1[i] += w * yh[i] * yh[i]
+                yi = yh[i]
+                mu1[i] += w * yi
+                sq1[i] += w * yi * yi
         for w, prm in zip(w2, self.m2_params):
             if w < 1e-4:
                 continue
-            yh = sim_m2(prm, ts, ppt, t0)
+            yh = _sim_m2_fast(prm, dts, uniform, steps0, h0, ppt, t0)
             for i in range(n):
-                mu2[i] += w * yh[i]
-                sq2[i] += w * yh[i] * yh[i]
+                yi = yh[i]
+                mu2[i] += w * yi
+                sq2[i] += w * yi * yi
 
         s1 = sum(w for w in w1 if w >= 1e-4) or 1.0
         s2 = sum(w for w in w2 if w >= 1e-4) or 1.0
@@ -235,13 +314,17 @@ class CalibratedThermalBelief:
         # Tempered strided likelihood update
         idx = list(range(0, len(ts), self.stride))
         t0 = tctl[0]
+        dts = [max(1e-3, ts[i] - ts[i - 1]) for i in range(1, len(ts))]
+        uniform = len(ts) > 1 and all(abs(d - dts[0]) < 1e-6 for d in dts)
+        steps0 = max(1, int(math.ceil(dts[0] / 0.25))) if len(ts) > 1 else 2
+        h0 = (dts[0] / steps0) if len(ts) > 1 else 0.25
         coef = self.beta / (2.0 * self.sigma_eff * self.sigma_eff)
         for k, prm in enumerate(self.m1_params):
-            yh = sim_m1(prm, ts, ppt, t0)
+            yh = _sim_m1_fast(prm, dts, uniform, ppt, t0)
             sse = sum((yh[i] - tctl[i]) ** 2 for i in idx)
             self.logw_m1[k] -= sse * coef
         for k, prm in enumerate(self.m2_params):
-            yh = sim_m2(prm, ts, ppt, t0)
+            yh = _sim_m2_fast(prm, dts, uniform, steps0, h0, ppt, t0)
             sse = sum((yh[i] - tctl[i]) ** 2 for i in idx)
             self.logw_m2[k] -= sse * coef
 
@@ -319,6 +402,26 @@ class BudgetCuriosityEngine:
             n = len(ts)
             e_wh = sum(ppt_est[i] * 0.5 for i in range(n - 1)) / 3600.0
 
+            fits_time = stim.duration_s <= remaining_s + 0.5
+            fits_energy = e_wh <= remaining_wh + 1e-4
+            meets_exc = (not need_excitation) or (max_w >= FROZEN_V3["min_excitation_workers"])
+            if not (fits_time and fits_energy and meets_exc):
+                reason = ("exceeds_time_budget" if not fits_time
+                          else ("exceeds_energy_budget" if not fits_energy else "below_min_excitation"))
+                scored.append({
+                    "name": stim.name,
+                    "duration_s": stim.duration_s,
+                    "est_energy_wh": round(e_wh, 4),
+                    "est_peak_95_c": None,
+                    "between_model_var": 0.0,
+                    "within_model_var": 0.0,
+                    "info_score": 0.0,
+                    "admissible": False,
+                    "reason": reason,
+                })
+                continue
+
+            dts = [0.5] * (n - 1)
             mu1 = [0.0] * n
             sq1 = [0.0] * n
             mu2 = [0.0] * n
@@ -326,17 +429,19 @@ class BudgetCuriosityEngine:
             for w, prm in zip(w1, belief.m1_params):
                 if w < 1e-4:
                     continue
-                yh = sim_m1(prm, ts, ppt_est, t_start_c)
+                yh = _sim_m1_fast(prm, dts, True, ppt_est, t_start_c)
                 for i in range(n):
-                    mu1[i] += w * yh[i]
-                    sq1[i] += w * yh[i] * yh[i]
+                    yi = yh[i]
+                    mu1[i] += w * yi
+                    sq1[i] += w * yi * yi
             for w, prm in zip(w2, belief.m2_params):
                 if w < 1e-4:
                     continue
-                yh = sim_m2(prm, ts, ppt_est, t_start_c)
+                yh = _sim_m2_fast(prm, dts, True, 2, 0.25, ppt_est, t_start_c)
                 for i in range(n):
-                    mu2[i] += w * yh[i]
-                    sq2[i] += w * yh[i] * yh[i]
+                    yi = yh[i]
+                    mu2[i] += w * yi
+                    sq2[i] += w * yi * yi
 
             m1_seq = [mu1[i] / s1 for i in range(n)]
             m2_seq = [mu2[i] / s2 for i in range(n)]
@@ -353,21 +458,9 @@ class BudgetCuriosityEngine:
                     m2_seq[i] + 1.645 * math.sqrt(v2[i] + belief.sigma_disc ** 2))
                 for i in range(n)
             )
-            fits_time = stim.duration_s <= remaining_s + 0.5
-            fits_energy = e_wh <= remaining_wh + 1e-4
             safe = peak_95 <= self.safety_peak_limit_c
-            meets_exc = (not need_excitation) or (max_w >= FROZEN_V3["min_excitation_workers"])
-            admissible = fits_time and fits_energy and safe and meets_exc
-
-            reason = "admissible"
-            if not safe:
-                reason = f"peak_95_{peak_95:.1f}C_gt_{self.safety_peak_limit_c:.1f}C"
-            elif not fits_time:
-                reason = "exceeds_time_budget"
-            elif not fits_energy:
-                reason = "exceeds_energy_budget"
-            elif not meets_exc:
-                reason = "below_min_excitation"
+            admissible = safe
+            reason = "admissible" if safe else f"peak_95_{peak_95:.1f}C_gt_{self.safety_peak_limit_c:.1f}C"
 
             rec = {
                 "name": stim.name,
