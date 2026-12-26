@@ -1,0 +1,72 @@
+{
+  "experiment": "soma_exp1",
+  "timestamp_utc": "2026-12-26T14:16:14Z",
+  "soft_limit_c": 68.0,
+  "hard_limit_c": 74.0,
+  "sample_interval_s": 0.5,
+  "watchdog_interval_s": 0.25,
+  "schedule": [
+    {
+      "phase": "baseline",
+      "duration_s": 10.0,
+      "n_workers": 0
+    },
+    {
+      "phase": "stim1",
+      "duration_s": 15.0,
+      "n_workers": 2
+    },
+    {
+      "phase": "rec1",
+      "duration_s": 35.0,
+      "n_workers": 0
+    },
+    {
+      "phase": "stim2",
+      "duration_s": 15.0,
+      "n_workers": 4
+    },
+    {
+      "phase": "rec2",
+      "duration_s": 35.0,
+      "n_workers": 0
+    }
+  ],
+  "tctl_init_c": 36.375,
+  "tctl_max_watchdog_c": 42.75,
+  "samples_written": 222,
+  "aborted": false,
+  "abort_reason": [],
+  "sensor_audit": {
+    "cpu_temp_paths": [
+      "/sys/class/hwmon/hwmon6/temp1_input"
+    ],
+    "tctl_path": "/sys/class/hwmon/hwmon6/temp1_input",
+    "thinkpad_cpu_path": "/sys/class/hwmon/hwmon4/temp1_input",
+    "fan1_path": "/sys/class/hwmon/hwmon4/fan1_input",
+    "fan2_path": "/sys/class/hwmon/hwmon4/fan2_input",
+    "amdgpu_edge_path": "/sys/class/hwmon/hwmon5/temp1_input",
+    "amdgpu_ppt_path": "/sys/class/hwmon/hwmon5/power1_input",
+    "bat_power_path": "/sys/class/hwmon/hwmon2/power1_input",
+    "nvme_temp_path": "/sys/class/hwmon/hwmon3/temp1_input",
+    "ac_online_path": "/sys/class/power_supply/AC/online",
+    "freq_count": 12,
+    "freq_paths": [
+      "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu10/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu11/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu2/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu3/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu4/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu5/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu6/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu7/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu8/cpufreq/scaling_cur_freq",
+      "/sys/devices/system/cpu/cpu9/cpufreq/scaling_cur_freq"
+    ],
+    "intel_rapl_readable": false,
+    "note_ignored_stubs": "thinkpad temp2..temp7 read 0.0 C, temp8 unreadable, acpitz temp2 constant 20.0 C"
+  },
+  "raw_file": "data/soma_exp1_raw.jsonl"
+}
