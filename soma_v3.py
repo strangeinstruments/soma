@@ -20,19 +20,26 @@ def _load_c_kernel():
     so_path = pathlib.Path(__file__).with_name("lib_soma_kernel.so")
     if not so_path.exists():
         return None
-    lib = ctypes.CDLL(str(so_path))
-    dp = ctypes.POINTER(ctypes.c_double)
-    sig = [
-        ctypes.c_int, dp, dp, ctypes.c_double,
-        ctypes.c_int, dp, dp, ctypes.c_double,
-        dp, dp, dp,
-        ctypes.c_int, dp, ctypes.c_int, dp, ctypes.c_double,
-    ]
-    lib.soma_m1_accum.argtypes = sig
-    lib.soma_m1_accum.restype = None
-    lib.soma_m2_accum.argtypes = sig
-    lib.soma_m2_accum.restype = None
-    return lib
+    try:
+        lib = ctypes.CDLL(str(so_path))
+        lib.soma_kernel_abi_version.argtypes = []
+        lib.soma_kernel_abi_version.restype = ctypes.c_int
+        if lib.soma_kernel_abi_version() != 1:
+            return None
+        dp = ctypes.POINTER(ctypes.c_double)
+        sig = [
+            ctypes.c_int, dp, dp, ctypes.c_double,
+            ctypes.c_int, dp, dp, ctypes.c_double,
+            dp, dp, dp,
+            ctypes.c_int, dp, ctypes.c_int, dp, ctypes.c_double,
+        ]
+        lib.soma_m1_accum.argtypes = sig
+        lib.soma_m1_accum.restype = None
+        lib.soma_m2_accum.argtypes = sig
+        lib.soma_m2_accum.restype = None
+        return lib
+    except (OSError, AttributeError):
+        return None
 
 
 _CKERNEL = _load_c_kernel()

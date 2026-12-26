@@ -1,0 +1,3 @@
+__pycache__/
+*.pyc
+lib_soma_kernel.so
