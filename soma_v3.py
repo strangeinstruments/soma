@@ -172,7 +172,7 @@ def _sim_m2_fast(
             out.append(td)
     return out
 
-VERSION = "0.1.0-alpha.1"
+VERSION = "0.1.0-alpha.2"
 
 FROZEN_V3 = {
     "sigma_obs_c": 0.50,

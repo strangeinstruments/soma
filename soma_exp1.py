@@ -4,7 +4,7 @@
 Records idle baseline, applies two short bounded CPU stimuli with recovery windows,
 samples all verified Forge sensors (never inferring spatial fields from point sensors),
 and enforces conservative thermal limits + independent cancellation reusing
-/home/brack/hive/thermal_guard.py.
+thermal_guard.py (via HIVE_DIR).
 
 No GUI. No LLM inside the experimental loop.
 """
@@ -22,7 +22,7 @@ import threading
 import time
 from typing import Optional
 
-HIVE_DIR = pathlib.Path(os.environ.get("HIVE_DIR", "/home/brack/hive"))
+HIVE_DIR = pathlib.Path(os.environ.get("HIVE_DIR", str(pathlib.Path.home() / "hive")))
 if str(HIVE_DIR) not in sys.path:
     sys.path.insert(0, str(HIVE_DIR))
 
