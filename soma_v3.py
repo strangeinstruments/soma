@@ -7,11 +7,89 @@ No GUI. No LLM. Zero additional sensor modalities.
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import math
+import pathlib
 import random
 from typing import Dict, List, Optional, Tuple
+
+
+def _load_c_kernel():
+    so_path = pathlib.Path(__file__).with_name("lib_soma_kernel.so")
+    if not so_path.exists():
+        return None
+    try:
+        lib = ctypes.CDLL(str(so_path))
+        lib.soma_kernel_abi_version.argtypes = []
+        lib.soma_kernel_abi_version.restype = ctypes.c_int
+        if lib.soma_kernel_abi_version() != 1:
+            return None
+        dp = ctypes.POINTER(ctypes.c_double)
+        sig = [
+            ctypes.c_int, dp, dp, ctypes.c_double,
+            ctypes.c_int, dp, dp, ctypes.c_double,
+            dp, dp, dp,
+            ctypes.c_int, dp, ctypes.c_int, dp, ctypes.c_double,
+        ]
+        lib.soma_m1_accum.argtypes = sig
+        lib.soma_m1_accum.restype = None
+        lib.soma_m2_accum.argtypes = sig
+        lib.soma_m2_accum.restype = None
+        return lib
+    except (OSError, AttributeError):
+        return None
+
+
+_CKERNEL = _load_c_kernel()
+
+
+def _pack_params(params: List[tuple]):
+    flat = [x for row in params for x in row]
+    return (ctypes.c_double * len(flat))(*flat)
+
+
+def _c_accum_m1(m1_buf, weights, w_thr, dts, ppt, t0, do_sse=False, tctl=None, stride=1, logw=None, coef=0.0):
+    n_p = len(weights)
+    n_t = len(ppt)
+    w_buf = (ctypes.c_double * n_p)(*weights)
+    dt_buf = (ctypes.c_double * len(dts))(*dts)
+    p_buf = (ctypes.c_double * n_t)(*ppt)
+    mu_buf = (ctypes.c_double * n_t)()
+    sq_buf = (ctypes.c_double * n_t)()
+    s_out = ctypes.c_double(0.0)
+    if do_sse:
+        tc_buf = (ctypes.c_double * n_t)(*tctl)
+        lw_buf = (ctypes.c_double * n_p)(*logw)
+        _CKERNEL.soma_m1_accum(n_p, m1_buf, w_buf, w_thr, n_t, dt_buf, p_buf, t0,
+                               mu_buf, sq_buf, ctypes.byref(s_out), 1, tc_buf, stride, lw_buf, coef)
+        return list(mu_buf), list(sq_buf), s_out.value, list(lw_buf)
+    null_p = ctypes.POINTER(ctypes.c_double)()
+    _CKERNEL.soma_m1_accum(n_p, m1_buf, w_buf, w_thr, n_t, dt_buf, p_buf, t0,
+                           mu_buf, sq_buf, ctypes.byref(s_out), 0, null_p, stride, null_p, 0.0)
+    return list(mu_buf), list(sq_buf), s_out.value, None
+
+
+def _c_accum_m2(m2_buf, weights, w_thr, dts, ppt, t0, do_sse=False, tctl=None, stride=1, logw=None, coef=0.0):
+    n_p = len(weights)
+    n_t = len(ppt)
+    w_buf = (ctypes.c_double * n_p)(*weights)
+    dt_buf = (ctypes.c_double * len(dts))(*dts)
+    p_buf = (ctypes.c_double * n_t)(*ppt)
+    mu_buf = (ctypes.c_double * n_t)()
+    sq_buf = (ctypes.c_double * n_t)()
+    s_out = ctypes.c_double(0.0)
+    if do_sse:
+        tc_buf = (ctypes.c_double * n_t)(*tctl)
+        lw_buf = (ctypes.c_double * n_p)(*logw)
+        _CKERNEL.soma_m2_accum(n_p, m2_buf, w_buf, w_thr, n_t, dt_buf, p_buf, t0,
+                               mu_buf, sq_buf, ctypes.byref(s_out), 1, tc_buf, stride, lw_buf, coef)
+        return list(mu_buf), list(sq_buf), s_out.value, list(lw_buf)
+    null_p = ctypes.POINTER(ctypes.c_double)()
+    _CKERNEL.soma_m2_accum(n_p, m2_buf, w_buf, w_thr, n_t, dt_buf, p_buf, t0,
+                           mu_buf, sq_buf, ctypes.byref(s_out), 0, null_p, stride, null_p, 0.0)
+    return list(mu_buf), list(sq_buf), s_out.value, None
 
 from curiosity_engine import (
     LIBRARY,
@@ -21,7 +99,80 @@ from curiosity_engine import (
     sim_m2,
 )
 
-VERSION = "0.1.0-alpha.1"
+
+def _sim_m1_fast(prm: Tuple[float, float, float], dts: List[float], uniform: bool, ppt: List[float], t0: float) -> List[float]:
+    ta, r_th, tau = prm
+    n = len(ppt)
+    cur = t0
+    out = [cur]
+    if uniform:
+        a = math.exp(-dts[0] / tau)
+        om = 1.0 - a
+        for i in range(1, n):
+            cur = a * cur + om * (ta + r_th * ppt[i - 1])
+            out.append(cur)
+    else:
+        inv_t = -1.0 / tau
+        for i in range(1, n):
+            a = math.exp(dts[i - 1] * inv_t)
+            cur = a * cur + (1.0 - a) * (ta + r_th * ppt[i - 1])
+            out.append(cur)
+    return out
+
+
+def _sim_m2_fast(
+    prm: Tuple[float, float, float, float, float],
+    dts: List[float],
+    uniform: bool,
+    steps0: int,
+    h0: float,
+    ppt: List[float],
+    t0: float,
+) -> List[float]:
+    ta, r1, tau1, r2, tau2 = prm
+    n = len(ppt)
+    td = t0
+    tc = ta + r2 * ppt[0]
+    if tc > td:
+        tc = td
+    if tc < ta:
+        tc = ta
+    out = [td]
+    if uniform and steps0 == 2:
+        k1 = h0 / tau1
+        k2 = h0 / tau2
+        om1 = 1.0 - k1
+        om2 = 1.0 - k2
+        for i in range(1, n):
+            ui = ppt[i - 1]
+            eq = ta + r2 * ui
+            ru = r1 * ui
+            tc = tc * om2 + k2 * eq
+            td = td * om1 + k1 * (tc + ru)
+            tc = tc * om2 + k2 * eq
+            td = td * om1 + k1 * (tc + ru)
+            out.append(td)
+    else:
+        inv_t1 = 1.0 / tau1
+        inv_t2 = 1.0 / tau2
+        for i in range(1, n):
+            dt = dts[i - 1]
+            st = max(1, int(math.ceil(dt / 0.25)))
+            h = dt / st
+            k1 = h * inv_t1
+            k2 = h * inv_t2
+            om1 = 1.0 - k1
+            om2 = 1.0 - k2
+            ui = ppt[i - 1]
+            eq = ta + r2 * ui
+            ru = r1 * ui
+            for _ in range(st):
+                tc = tc * om2 + k2 * eq
+                td = td * om1 + k1 * (tc + ru)
+            out.append(td)
+    return out
+
+VERSION = "0.1.0-alpha.2"
 
 FROZEN_V3 = {
     "sigma_obs_c": 0.50,
@@ -77,6 +228,8 @@ class CalibratedThermalBelief:
 
         self.m1_params = [self._sample_m1() for _ in range(FROZEN_V3["n_m1"])]
         self.m2_params = [self._sample_m2() for _ in range(FROZEN_V3["n_m2"])]
+        self._m1_buf = _pack_params(self.m1_params) if _CKERNEL else None
+        self._m2_buf = _pack_params(self.m2_params) if _CKERNEL else None
         self.logw_m1 = [0.0] * len(self.m1_params)
         self.logw_m2 = [0.0] * len(self.m2_params)
         self.p_m1 = 0.5
@@ -134,6 +287,7 @@ class CalibratedThermalBelief:
                     self._clamp(base[2] * math.exp(self.rng.gauss(0.0, 0.14)), *b[2]),
                 ))
             self.m1_params = new_p
+            self._m1_buf = _pack_params(self.m1_params) if _CKERNEL else None
             # Retain mild prior spread rather than hard-locking log weights
             self.logw_m1 = [0.0] * n
             self.resamples_m1 += 1
@@ -154,6 +308,7 @@ class CalibratedThermalBelief:
                     self._clamp(base[4] * math.exp(self.rng.gauss(0.0, 0.22)), *b[4]),
                 ))
             self.m2_params = new_p2
+            self._m2_buf = _pack_params(self.m2_params) if _CKERNEL else None
             self.logw_m2 = [0.0] * n2
             self.resamples_m2 += 1
 
@@ -172,27 +327,38 @@ class CalibratedThermalBelief:
         w1, _ = self._softmax(self.logw_m1)
         w2, _ = self._softmax(self.logw_m2)
         n = len(ts)
-        mu1 = [0.0] * n
-        sq1 = [0.0] * n
-        mu2 = [0.0] * n
-        sq2 = [0.0] * n
-        for w, prm in zip(w1, self.m1_params):
-            if w < 1e-4:
-                continue
-            yh = sim_m1(prm, ts, ppt, t0)
-            for i in range(n):
-                mu1[i] += w * yh[i]
-                sq1[i] += w * yh[i] * yh[i]
-        for w, prm in zip(w2, self.m2_params):
-            if w < 1e-4:
-                continue
-            yh = sim_m2(prm, ts, ppt, t0)
-            for i in range(n):
-                mu2[i] += w * yh[i]
-                sq2[i] += w * yh[i] * yh[i]
-
-        s1 = sum(w for w in w1 if w >= 1e-4) or 1.0
-        s2 = sum(w for w in w2 if w >= 1e-4) or 1.0
+        dts = [max(1e-3, ts[i] - ts[i - 1]) for i in range(1, n)]
+        uniform = n > 1 and all(abs(d - dts[0]) < 1e-6 for d in dts)
+        steps0 = max(1, int(math.ceil(dts[0] / 0.25))) if n > 1 else 2
+        h0 = (dts[0] / steps0) if n > 1 else 0.25
+        if _CKERNEL is not None and self._m1_buf is not None:
+            mu1, sq1, s1, _ = _c_accum_m1(self._m1_buf, w1, 1e-4, dts, ppt, t0)
+            mu2, sq2, s2, _ = _c_accum_m2(self._m2_buf, w2, 1e-4, dts, ppt, t0)
+            s1 = s1 or 1.0
+            s2 = s2 or 1.0
+        else:
+            mu1 = [0.0] * n
+            sq1 = [0.0] * n
+            mu2 = [0.0] * n
+            sq2 = [0.0] * n
+            for w, prm in zip(w1, self.m1_params):
+                if w < 1e-4:
+                    continue
+                yh = _sim_m1_fast(prm, dts, uniform, ppt, t0)
+                for i in range(n):
+                    yi = yh[i]
+                    mu1[i] += w * yi
+                    sq1[i] += w * yi * yi
+            for w, prm in zip(w2, self.m2_params):
+                if w < 1e-4:
+                    continue
+                yh = _sim_m2_fast(prm, dts, uniform, steps0, h0, ppt, t0)
+                for i in range(n):
+                    yi = yh[i]
+                    mu2[i] += w * yi
+                    sq2[i] += w * yi * yi
+            s1 = sum(w for w in w1 if w >= 1e-4) or 1.0
+            s2 = sum(w for w in w2 if w >= 1e-4) or 1.0
         disc_var = self.sigma_disc ** 2 + self.sigma_obs ** 2
         mu, std = [], []
         for i in range(n):
@@ -214,36 +380,83 @@ class CalibratedThermalBelief:
         if any(t is None or not (0.0 <= t <= 115.0) for t in tctl):
             return {"diagnosis": "measurement_fault", "detail": "out_of_range_temp"}
 
-        # Pre-update surprise check (honest out-of-sample evaluation on arriving segment!)
-        mu_pre, std_pre = self.predict(ts, ppt, tctl[0])
-        out_cnt = sum(1 for y, m, s in zip(tctl, mu_pre, std_pre) if abs(y - m) > FROZEN_V3["surprise_z_thr"] * s)
-        out_frac = out_cnt / len(tctl)
-        mean_std = sum(std_pre) / len(std_pre)
-        diagnosis = "ok"
-        if len(tctl) >= FROZEN_V3["structural_min_samples"] and out_frac >= FROZEN_V3["structural_fail_frac"]:
-            diagnosis = "structural_failure"
-            self.structural_inadequate = True
-            self.surprise_events.append({
-                "kind": "structural_failure",
-                "out_frac": round(out_frac, 3),
-                "mean_std_c": round(mean_std, 3),
-                "n": len(tctl),
-            })
-        elif mean_std >= 2.2:
-            diagnosis = "parameter_uncertainty"
-
-        # Tempered strided likelihood update
-        idx = list(range(0, len(ts), self.stride))
+        # Single-pass pre-update surprise + tempered strided likelihood update
         t0 = tctl[0]
+        dts = [max(1e-3, ts[i] - ts[i - 1]) for i in range(1, len(ts))]
+        uniform = len(ts) > 1 and all(abs(d - dts[0]) < 1e-6 for d in dts)
+        steps0 = max(1, int(math.ceil(dts[0] / 0.25))) if len(ts) > 1 else 2
+        h0 = (dts[0] / steps0) if len(ts) > 1 else 0.25
         coef = self.beta / (2.0 * self.sigma_eff * self.sigma_eff)
-        for k, prm in enumerate(self.m1_params):
-            yh = sim_m1(prm, ts, ppt, t0)
-            sse = sum((yh[i] - tctl[i]) ** 2 for i in idx)
-            self.logw_m1[k] -= sse * coef
-        for k, prm in enumerate(self.m2_params):
-            yh = sim_m2(prm, ts, ppt, t0)
-            sse = sum((yh[i] - tctl[i]) ** 2 for i in idx)
-            self.logw_m2[k] -= sse * coef
+        if _CKERNEL is not None and self._m1_buf is not None:
+            w1, _ = self._softmax(self.logw_m1)
+            w2, _ = self._softmax(self.logw_m2)
+            mu1, sq1, s1, new_lw1 = _c_accum_m1(
+                self._m1_buf, w1, 1e-4, dts, ppt, t0,
+                do_sse=True, tctl=tctl, stride=self.stride, logw=self.logw_m1, coef=coef,
+            )
+            mu2, sq2, s2, new_lw2 = _c_accum_m2(
+                self._m2_buf, w2, 1e-4, dts, ppt, t0,
+                do_sse=True, tctl=tctl, stride=self.stride, logw=self.logw_m2, coef=coef,
+            )
+            s1 = s1 or 1.0
+            s2 = s2 or 1.0
+            disc_var = self.sigma_disc ** 2 + self.sigma_obs ** 2
+            mu_pre, std_pre = [], []
+            for i in range(len(ts)):
+                m1i, m2i = mu1[i] / s1, mu2[i] / s2
+                v1 = max(0.0, sq1[i] / s1 - m1i * m1i)
+                v2 = max(0.0, sq2[i] / s2 - m2i * m2i)
+                mi = self.p_m1 * m1i + self.p_m2 * m2i
+                between = self.p_m1 * (m1i - mi) ** 2 + self.p_m2 * (m2i - mi) ** 2
+                within = self.p_m1 * v1 + self.p_m2 * v2
+                mu_pre.append(mi)
+                std_pre.append(math.sqrt(max(0.0, between + within + disc_var)))
+            self.logw_m1 = new_lw1
+            self.logw_m2 = new_lw2
+        else:
+            mu_pre, std_pre = self.predict(ts, ppt, tctl[0])
+            idx = list(range(0, len(ts), self.stride))
+            for k, prm in enumerate(self.m1_params):
+                yh = _sim_m1_fast(prm, dts, uniform, ppt, t0)
+                sse = sum((yh[i] - tctl[i]) ** 2 for i in idx)
+                self.logw_m1[k] -= sse * coef
+            for k, prm in enumerate(self.m2_params):
+                yh = _sim_m2_fast(prm, dts, uniform, steps0, h0, ppt, t0)
+                sse = sum((yh[i] - tctl[i]) ** 2 for i in idx)
+                self.logw_m2[k] -= sse * coef
+
+        if _CKERNEL is not None and self._m1_buf is not None:
+            out_cnt = sum(1 for y, m, s in zip(tctl, mu_pre, std_pre) if abs(y - m) > FROZEN_V3["surprise_z_thr"] * s)
+            out_frac = out_cnt / len(tctl)
+            mean_std = sum(std_pre) / len(std_pre)
+            diagnosis = "ok"
+            if len(tctl) >= FROZEN_V3["structural_min_samples"] and out_frac >= FROZEN_V3["structural_fail_frac"]:
+                diagnosis = "structural_failure"
+                self.structural_inadequate = True
+                self.surprise_events.append({
+                    "kind": "structural_failure",
+                    "out_frac": round(out_frac, 3),
+                    "mean_std_c": round(mean_std, 3),
+                    "n": len(tctl),
+                })
+            elif mean_std >= 2.2:
+                diagnosis = "parameter_uncertainty"
+        else:
+            out_cnt = sum(1 for y, m, s in zip(tctl, mu_pre, std_pre) if abs(y - m) > FROZEN_V3["surprise_z_thr"] * s)
+            out_frac = out_cnt / len(tctl)
+            mean_std = sum(std_pre) / len(std_pre)
+            diagnosis = "ok"
+            if len(tctl) >= FROZEN_V3["structural_min_samples"] and out_frac >= FROZEN_V3["structural_fail_frac"]:
+                diagnosis = "structural_failure"
+                self.structural_inadequate = True
+                self.surprise_events.append({
+                    "kind": "structural_failure",
+                    "out_frac": round(out_frac, 3),
+                    "mean_std_c": round(mean_std, 3),
+                    "n": len(tctl),
+                })
+            elif mean_std >= 2.2:
+                diagnosis = "parameter_uncertainty"
 
         self._update_model_probs()
         self._maybe_resample()
@@ -319,24 +532,50 @@ class BudgetCuriosityEngine:
             n = len(ts)
             e_wh = sum(ppt_est[i] * 0.5 for i in range(n - 1)) / 3600.0
 
-            mu1 = [0.0] * n
-            sq1 = [0.0] * n
-            mu2 = [0.0] * n
-            sq2 = [0.0] * n
-            for w, prm in zip(w1, belief.m1_params):
-                if w < 1e-4:
-                    continue
-                yh = sim_m1(prm, ts, ppt_est, t_start_c)
-                for i in range(n):
-                    mu1[i] += w * yh[i]
-                    sq1[i] += w * yh[i] * yh[i]
-            for w, prm in zip(w2, belief.m2_params):
-                if w < 1e-4:
-                    continue
-                yh = sim_m2(prm, ts, ppt_est, t_start_c)
-                for i in range(n):
-                    mu2[i] += w * yh[i]
-                    sq2[i] += w * yh[i] * yh[i]
+            fits_time = stim.duration_s <= remaining_s + 0.5
+            fits_energy = e_wh <= remaining_wh + 1e-4
+            meets_exc = (not need_excitation) or (max_w >= FROZEN_V3["min_excitation_workers"])
+            if not (fits_time and fits_energy and meets_exc):
+                reason = ("exceeds_time_budget" if not fits_time
+                          else ("exceeds_energy_budget" if not fits_energy else "below_min_excitation"))
+                scored.append({
+                    "name": stim.name,
+                    "duration_s": stim.duration_s,
+                    "est_energy_wh": round(e_wh, 4),
+                    "est_peak_95_c": None,
+                    "between_model_var": 0.0,
+                    "within_model_var": 0.0,
+                    "info_score": 0.0,
+                    "admissible": False,
+                    "reason": reason,
+                })
+                continue
+
+            dts = [0.5] * (n - 1)
+            if _CKERNEL is not None and belief._m1_buf is not None:
+                mu1, sq1, _, _ = _c_accum_m1(belief._m1_buf, w1, 1e-4, dts, ppt_est, t_start_c)
+                mu2, sq2, _, _ = _c_accum_m2(belief._m2_buf, w2, 1e-4, dts, ppt_est, t_start_c)
+            else:
+                mu1 = [0.0] * n
+                sq1 = [0.0] * n
+                mu2 = [0.0] * n
+                sq2 = [0.0] * n
+                for w, prm in zip(w1, belief.m1_params):
+                    if w < 1e-4:
+                        continue
+                    yh = _sim_m1_fast(prm, dts, True, ppt_est, t_start_c)
+                    for i in range(n):
+                        yi = yh[i]
+                        mu1[i] += w * yi
+                        sq1[i] += w * yi * yi
+                for w, prm in zip(w2, belief.m2_params):
+                    if w < 1e-4:
+                        continue
+                    yh = _sim_m2_fast(prm, dts, True, 2, 0.25, ppt_est, t_start_c)
+                    for i in range(n):
+                        yi = yh[i]
+                        mu2[i] += w * yi
+                        sq2[i] += w * yi * yi
 
             m1_seq = [mu1[i] / s1 for i in range(n)]
             m2_seq = [mu2[i] / s2 for i in range(n)]
@@ -353,21 +592,9 @@ class BudgetCuriosityEngine:
                     m2_seq[i] + 1.645 * math.sqrt(v2[i] + belief.sigma_disc ** 2))
                 for i in range(n)
             )
-            fits_time = stim.duration_s <= remaining_s + 0.5
-            fits_energy = e_wh <= remaining_wh + 1e-4
             safe = peak_95 <= self.safety_peak_limit_c
-            meets_exc = (not need_excitation) or (max_w >= FROZEN_V3["min_excitation_workers"])
-            admissible = fits_time and fits_energy and safe and meets_exc
-
-            reason = "admissible"
-            if not safe:
-                reason = f"peak_95_{peak_95:.1f}C_gt_{self.safety_peak_limit_c:.1f}C"
-            elif not fits_time:
-                reason = "exceeds_time_budget"
-            elif not fits_energy:
-                reason = "exceeds_energy_budget"
-            elif not meets_exc:
-                reason = "below_min_excitation"
+            admissible = safe
+            reason = "admissible" if safe else f"peak_95_{peak_95:.1f}C_gt_{self.safety_peak_limit_c:.1f}C"
 
             rec = {
                 "name": stim.name,
